@@ -13,7 +13,6 @@ import { useUnsavedGuard } from "./unsaved";
 import { ACCENTS, animationVars, AUTO_REVEAL_MS, BRAND_FONTS, Business, DEFAULT_SETTINGS as D, IDLE_RETURN_MS, INTRO_SEEN_KEY, Legibility, Motion, Settings, Slide, SLOGAN_PRESETS } from "../theme/config";
 import BrandEmblem from "../components/BrandEmblem";
 import { useAdminSession } from "./AdminGate";
-import { importLocalData } from "./importLocal";
 import VehicleList from "./VehicleList";
 import ServiceList from "./ServiceList";
 import TourList from "./TourList";
@@ -904,8 +903,6 @@ function MobileSectionPicker({ sections, active, onJump }: {
 
 function AdminPanelInner() {
   const { loaded, updatedAt, syncError } = useSettings();
-  const [importMsg, setImportMsg] = useState<string | null>(null);
-  const [importing, setImporting] = useState(false);
   const session = useAdminSession();
   const [tab, setTab] = useState<(typeof tabs)[number]["id"]>("look");
   const sections = shortcuts[tab];
@@ -914,17 +911,6 @@ function AdminPanelInner() {
   const jump = (id: string) => {
     setActive(id);
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
-
-  const runImport = async () => {
-    setImporting(true);
-    try {
-      const { imported } = await importLocalData();
-      setImportMsg(imported ? `Imported ${imported} item${imported === 1 ? "" : "s"} from this browser.` : "Nothing new to import from this browser.");
-    } catch {
-      setImportMsg("Import failed. Please try again.");
-    }
-    setImporting(false);
   };
 
   const switchTab = (id: (typeof tabs)[number]["id"]) => {
@@ -986,19 +972,6 @@ function AdminPanelInner() {
           <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-sans text-luxury-muted">
             {updatedAt && <span>Settings last saved {new Date(updatedAt).toLocaleString("en-GB")}</span>}
             {syncError && <span role="alert" className="text-red-400">Could not save to the database: {syncError}</span>}
-            {session && (
-              <>
-                <button
-                  type="button"
-                  onClick={runImport}
-                  disabled={importing}
-                  className="px-3 py-1.5 border border-gold/50 text-gold text-xs tracking-[0.15em] uppercase font-semibold hover:bg-gold/10 transition-colors disabled:opacity-50"
-                >
-                  {importing ? "Importing…" : "Import this browser's saved data"}
-                </button>
-                {importMsg && <span>{importMsg}</span>}
-              </>
-            )}
           </div>
         </div>
 
