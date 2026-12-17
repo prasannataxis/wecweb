@@ -127,6 +127,7 @@ function Users() {
       </form>
 
       <MapsKey />
+      <MapsUsage />
     </div>
   );
 }
@@ -174,13 +175,133 @@ function MapsKey() {
           <button type="button" onClick={() => setReveal((r) => !r)} className={btnClass}>{reveal ? "Hide" : "Reveal"}</button>
         </span>
         <span className="text-xs text-luxury-muted font-sans leading-relaxed">
-          In Google Cloud, enable <strong>Places API (New)</strong> and create an API key. Restrict it to this website&apos;s address (HTTP referrers) and to the Places API, so it can&apos;t be used elsewhere.
+          In Google Cloud, enable <strong>Places API (New)</strong> and create an API key. Restrict it to the Places API (New) only. Don&apos;t use a website (HTTP referrer) restriction: requests come from our server, not visitors&apos; browsers.
         </span>
       </label>
       {msg && <p role="alert" className={`text-sm font-sans ${msg.ok ? "text-gold" : "text-red-400"}`}>{msg.text}</p>}
       <div>
         <button type="button" onClick={save} disabled={value.trim() === saved} className={btnClass}>Save key</button>
       </div>
+    </section>
+  );
+}
+
+type LimitCfg = { limit: number; period: "day" | "week" | "month"; enforce: boolean };
+const DEFAULT_CFG: LimitCfg = { limit: 10000, period: "month", enforce: true };
+type UsageRow = { period_start: string; count: number; blocked: number; last_accessed_at: string | null };
+
+function periodBounds(period: LimitCfg["period"]) {
+  const now = new Date();
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  if (period === "week") start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7));
+  if (period === "month") start.setUTCDate(1);
+  const end = new Date(start);
+  if (period === "day") end.setUTCDate(end.getUTCDate() + 1);
+  if (period === "week") end.setUTCDate(end.getUTCDate() + 7);
+  if (period === "month") end.setUTCMonth(end.getUTCMonth() + 1);
+  return { start: start.toISOString().slice(0, 10), end };
+}
+
+function MapsUsage() {
+  const [cfg, setCfg] = useState<LimitCfg>(DEFAULT_CFG);
+  const [saved, setSaved] = useState<LimitCfg>(DEFAULT_CFG);
+  const [rows, setRows] = useState<UsageRow[]>([]);
+  const [missing, setMissing] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const load = useCallback(async () => {
+    const [c, u] = await Promise.all([
+      supabase.from("app_secrets").select("value").eq("key", "places_limit").maybeSingle(),
+      supabase.from("api_usage").select("period_start,count,blocked,last_accessed_at").eq("api", "google_places").order("period_start", { ascending: false }).limit(12),
+    ]);
+    if (c.data?.value) {
+      try {
+        const v = { ...DEFAULT_CFG, ...JSON.parse(c.data.value) } as LimitCfg;
+        setCfg(v);
+        setSaved(v);
+      } catch {}
+    }
+    if (u.error) setMissing(true);
+    else setRows((u.data ?? []) as UsageRow[]);
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const save = async () => {
+    const next = { ...cfg, limit: Math.max(0, Math.floor(Number(cfg.limit) || 0)) };
+    const { error } = await supabase.from("app_secrets").upsert({ key: "places_limit", value: JSON.stringify(next) });
+    if (error) return setMsg({ ok: false, text: error.message });
+    setCfg(next);
+    setSaved(next);
+    setMsg({ ok: true, text: "Limit saved. It takes effect within a minute." });
+    load();
+  };
+
+  const { start, end } = periodBounds(saved.period);
+  const current = rows.find((r) => r.period_start === start);
+  const used = current?.count ?? 0;
+  const pct = saved.limit > 0 ? Math.min(100, (used / saved.limit) * 100) : 100;
+  const reached = saved.enforce && used >= saved.limit;
+  const dirty = JSON.stringify(cfg) !== JSON.stringify(saved);
+
+  return (
+    <section className="luxury-card p-6 sm:p-8 flex flex-col gap-4">
+      <h2 className="font-serif text-2xl text-luxury-text font-bold">Google Places usage</h2>
+      <p className="text-sm text-luxury-muted font-sans">
+        Every address suggestion request is counted. When the limit is reached, suggestions switch off (the address boxes become plain text) until the period resets.
+      </p>
+      {missing ? (
+        <p className="text-sm font-sans text-red-400">Usage tracking isn&apos;t set up yet: run supabase/migrations/0002_api_usage.sql in the Supabase SQL editor.</p>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <div className="flex justify-between text-sm font-sans text-luxury-text">
+            <span>{used.toLocaleString("en-GB")} of {saved.enforce ? saved.limit.toLocaleString("en-GB") : "no limit"} requests</span>
+            <span className={reached ? "text-red-400" : "text-luxury-muted"}>{reached ? "Limit reached: suggestions off" : `${Math.round(pct)}%`}</span>
+          </div>
+          <div className="h-3 bg-luxury-black/60 border border-luxury-border" role="progressbar" aria-valuenow={used} aria-valuemin={0} aria-valuemax={saved.limit}>
+            <div className={`h-full ${reached ? "bg-red-400" : "bg-gold"}`} style={{ width: `${saved.enforce ? pct : 0}%` }} />
+          </div>
+          <p className="text-xs text-luxury-muted font-sans">
+            This {saved.period} started {start}; resets {end.toLocaleDateString("en-GB", { dateStyle: "medium", timeZone: "UTC" })} (00:00 UTC).
+            {current && current.blocked > 0 ? ` ${current.blocked.toLocaleString("en-GB")} requests refused this period.` : ""}
+            {current?.last_accessed_at ? ` Last request ${fmt(current.last_accessed_at)}.` : ""}
+          </p>
+        </div>
+      )}
+      <div className="grid sm:grid-cols-3 gap-4">
+        <label className="flex flex-col gap-2">
+          <span className={labelClass}>Free limit (requests)</span>
+          <input type="number" min={0} value={cfg.limit} onChange={(e) => setCfg({ ...cfg, limit: Number(e.target.value) })} className={fieldClass} />
+        </label>
+        <label className="flex flex-col gap-2">
+          <span className={labelClass}>Limit period</span>
+          <select value={cfg.period} onChange={(e) => setCfg({ ...cfg, period: e.target.value as LimitCfg["period"] })} className={fieldClass}>
+            <option value="day">Per day</option>
+            <option value="week">Per week (Mon)</option>
+            <option value="month">Per month</option>
+          </select>
+        </label>
+        <label className="flex flex-col gap-2">
+          <span className={labelClass}>When limit reached</span>
+          <select value={cfg.enforce ? "stop" : "count"} onChange={(e) => setCfg({ ...cfg, enforce: e.target.value === "stop" })} className={fieldClass}>
+            <option value="stop">Turn suggestions off</option>
+            <option value="count">Keep going (count only)</option>
+          </select>
+        </label>
+      </div>
+      <p className="text-xs text-luxury-muted font-sans leading-relaxed">
+        Google&apos;s free allowance is 10,000 Autocomplete requests a month, counted on Google&apos;s calendar month (Pacific time). Ours resets at 00:00 UTC, so leave a small margin below your allowance.
+      </p>
+      {msg && <p role="alert" className={`text-sm font-sans ${msg.ok ? "text-gold" : "text-red-400"}`}>{msg.text}</p>}
+      <div className="flex flex-wrap gap-3">
+        <button type="button" onClick={save} disabled={!dirty} className={btnClass}>Save limit</button>
+        <button type="button" onClick={load} className={btnClass}>Refresh</button>
+      </div>
+      {rows.length > 1 && (
+        <table className="w-full text-sm font-sans text-luxury-text">
+          <thead><tr className="text-left text-xs uppercase tracking-[0.15em] text-gold"><th className="py-1">Period starting</th><th>Requests</th><th>Refused</th></tr></thead>
+          <tbody>{rows.map((r) => <tr key={r.period_start} className="border-t border-luxury-border"><td className="py-1">{r.period_start}</td><td>{r.count.toLocaleString("en-GB")}</td><td>{r.blocked.toLocaleString("en-GB")}</td></tr>)}</tbody>
+        </table>
+      )}
     </section>
   );
 }
