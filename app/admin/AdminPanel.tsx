@@ -1,10 +1,22 @@
 "use client";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSettings } from "../theme/SettingsProvider";
-import { ACCENTS, AUTO_REVEAL_MS, BRAND_FONTS, Business, DEFAULT_SETTINGS as D, IDLE_RETURN_MS, INTRO_SEEN_KEY, Legibility, Motion, Settings, SLOGAN_PRESETS } from "../theme/config";
+import { useVehicles } from "../fleet/VehicleProvider";
+import { useServices } from "../services/ServiceProvider";
+import { useTours } from "../tours/TourProvider";
+import { useEvents } from "../events/EventProvider";
+import EventList from "./EventList";
+import { clearDeletes, flushDeletes, queueDelete, savePhoto } from "../fleet/photoStore";
+import { useSlideUrls } from "../theme/useSlideUrls";
+import { useUnsavedGuard } from "./unsaved";
+import { ACCENTS, animationVars, AUTO_REVEAL_MS, BRAND_FONTS, Business, DEFAULT_SETTINGS as D, IDLE_RETURN_MS, INTRO_SEEN_KEY, Legibility, Motion, Settings, Slide, SLOGAN_PRESETS } from "../theme/config";
 import BrandEmblem from "../components/BrandEmblem";
 import { useAdminSession } from "./AdminGate";
+import { importLocalData } from "./importLocal";
+import VehicleList from "./VehicleList";
+import ServiceList from "./ServiceList";
+import TourList from "./TourList";
 
 type Option<V> = { value: V; label: string; description: string };
 
@@ -45,6 +57,7 @@ const businessFields: { key: keyof Business; label: string; hint?: string; wide?
   { key: "companyName", label: "Company name", wide: true },
   { key: "companyNumber", label: "Company registration number" },
   { key: "vatNumber", label: "VAT number" },
+  { key: "pcoLicense", label: "PCO operator licence number", hint: "Shown in the footer, on the Contact, About and Quote pages — e.g. PCO Operator Licence No. 12345", wide: true },
   { key: "registeredAddress", label: "Registered office address", wide: true },
   { key: "phone", label: "Phone (as displayed)" },
   { key: "email", label: "Email" },
@@ -106,27 +119,46 @@ function Slider({ label, value, min, max, step, format, onChange }: {
   );
 }
 
-function Panel({ title, subtitle, onReset, children }: {
-  title: string; subtitle: string; onReset?: () => void; children: React.ReactNode;
+function Panel({ title, subtitle, onReset, dirty, onSave, children }: {
+  title: string; subtitle: string; onReset?: () => void; dirty?: boolean; onSave?: () => void; children: React.ReactNode;
 }) {
   return (
     <section id={panelId(title)} className="border-run luxury-card p-6 sm:p-8 scroll-mt-[200px] lg:scroll-mt-[156px]">
       <div className="flex items-start justify-between gap-4">
         <h2 className="font-serif text-2xl text-luxury-text font-semibold">{title}</h2>
-        {onReset && (
-          <button
-            type="button"
-            onClick={onReset}
-            title={`Reset ${title} to defaults`}
-            className="flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 border border-gold/40 text-gold text-xs tracking-[0.15em] uppercase font-sans font-semibold hover:bg-gold/10 transition-colors"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-3.5 h-3.5" aria-hidden>
-              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" strokeLinecap="round" strokeLinejoin="round" />
-              <path d="M3 3v5h5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            Reset
-          </button>
-        )}
+        <div className="flex-shrink-0 flex items-center gap-2">
+          {dirty && <span className="hidden sm:inline text-xs text-luxury-muted font-sans mr-1">Unsaved</span>}
+          {onSave && (
+            <button
+              type="button"
+              onClick={onSave}
+              disabled={!dirty}
+              title={dirty ? `Save ${title}` : "Nothing to save"}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 border text-xs tracking-[0.15em] uppercase font-sans font-semibold transition-colors ${
+                dirty ? "border-gold bg-gold/20 text-gold hover:bg-gold/30" : "border-gold/40 text-gold opacity-40 cursor-default"
+              }`}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-3.5 h-3.5" aria-hidden>
+                <path d="M5 4h11l3 3v13H5z" strokeLinejoin="round" /><path d="M8 4v5h7V4M8 20v-6h8v6" strokeLinejoin="round" />
+              </svg>
+              {dirty ? "Save" : "Saved"}
+            </button>
+          )}
+          {onReset && (
+            <button
+              type="button"
+              onClick={onReset}
+              title={`Reset ${title} to defaults`}
+              className="flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 border border-gold/40 text-gold text-xs tracking-[0.15em] uppercase font-sans font-semibold hover:bg-gold/10 transition-colors"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-3.5 h-3.5" aria-hidden>
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M3 3v5h5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              Reset
+            </button>
+          )}
+        </div>
       </div>
       <p className="text-sm text-luxury-muted font-sans mt-1 mb-6">{subtitle}</p>
       {children}
@@ -136,9 +168,13 @@ function Panel({ title, subtitle, onReset, children }: {
 
 const panelId = (title: string) => "panel-" + title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 
-type IconName = "palette" | "spark" | "drop" | "type" | "crown" | "line" | "image" | "photo" | "hand" | "loop" | "quote" | "building";
+type IconName = "palette" | "spark" | "drop" | "type" | "crown" | "line" | "image" | "photo" | "hand" | "loop" | "quote" | "building" | "car" | "star" | "map";
 
-const shortcuts: Record<"look" | "business", { title: string; label: string; icon: IconName }[]> = {
+const shortcuts: Record<"look" | "business" | "vehicles" | "services" | "tours" | "events", { title: string; label: string; icon: IconName }[]> = {
+  tours: [{ title: "Tour List", label: "Tours", icon: "map" }],
+  events: [{ title: "Event List", label: "Events", icon: "star" }],
+  vehicles: [{ title: "Vehicle List", label: "Vehicles", icon: "car" }],
+  services: [{ title: "Service List", label: "Services", icon: "star" }],
   look: [
     { title: "Appearance", label: "Appearance", icon: "palette" },
     { title: "Brand Typography", label: "Brand Font", icon: "crown" },
@@ -146,6 +182,7 @@ const shortcuts: Record<"look" | "business", { title: string; label: string; ico
     { title: "Card Colours", label: "Card Colours", icon: "drop" },
     { title: "Home Headline", label: "Headline", icon: "type" },
     { title: "Header Edge", label: "Header Edge", icon: "line" },
+    { title: "Home Page Images", label: "Home Images", icon: "photo" },
     { title: "Home Intro Background", label: "Intro Background", icon: "image" },
     { title: "Home Page Background", label: "Home Background", icon: "photo" },
     { title: "Home Intro — Touch Devices", label: "Touch Reveal", icon: "hand" },
@@ -170,6 +207,9 @@ const iconPaths: Record<IconName, string> = {
   loop: "M4 12a8 8 0 0 1 13.7-5.7L20 9M20 4v5h-5M20 12a8 8 0 0 1-13.7 5.7L4 15M4 20v-5h5",
   quote: "M7 17h3l2-4V7H6v6h3l-2 4zm8 0h3l2-4V7h-6v6h3l-2 4z",
   building: "M4 21V5l8-3 8 3v16M9 21v-4h6v4M8 8h1M8 12h1M15 8h1M15 12h1",
+  map: "M9 4L3 6.5v13L9 17l6 2.5 6-2.5v-13L15 6.5 9 4zM9 4v13M15 6.5v13",
+  star: "M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7L12 3z",
+  car: "M5 16l1.5-5.5A2 2 0 0 1 8.4 9h7.2a2 2 0 0 1 1.9 1.5L19 16M3 16h18v3H3zM7 19v1.5M17 19v1.5M7.5 13h.01M16.5 13h.01",
 };
 
 function Icon({ name, className = "w-4 h-4" }: { name: IconName; className?: string }) {
@@ -213,16 +253,118 @@ function useActiveSection(ids: string[]) {
   return [active, setActive] as const;
 }
 
+type Patch = { [K in keyof Settings]?: Settings[K] extends unknown[] ? Settings[K] : Settings[K] extends object ? Partial<Settings[K]> : Settings[K] };
+
+type DraftCtx = {
+  settings: Settings; // the working copy being edited
+  update: (patch: Patch) => void;
+  reset: (section: "look" | "business") => void;
+  isDirty: (paths: string[]) => boolean;
+  save: (paths: string[]) => void;
+};
+const DraftContext = createContext<DraftCtx | null>(null);
+const useDraft = () => {
+  const c = useContext(DraftContext);
+  if (!c) throw new Error("useDraft outside DraftProvider");
+  return c;
+};
+
+const getPath = (o: unknown, path: string) => path.split(".").reduce<unknown>((a, k) => (a as Record<string, unknown> | undefined)?.[k], o);
+
+function applyLive(s: Settings) {
+  const root = document.documentElement;
+  root.dataset.mode = s.mode;
+  root.dataset.accent = s.accent;
+  root.dataset.brandFont = s.brand.font;
+  const vars = animationVars(s);
+  for (const k in vars) root.style.setProperty(k, vars[k]);
+}
+
+function DraftProvider({ children }: { children: React.ReactNode }) {
+  const { settings: saved, update: commit, loaded } = useSettings();
+  const vehicles = useVehicles();
+  const services = useServices();
+  const tours = useTours();
+  const events = useEvents();
+  const [draft, setDraft] = useState<Settings | null>(null);
+  const current = draft ?? saved;
+  const savedRef = useRef(saved);
+  savedRef.current = saved;
+
+  useEffect(() => {
+    if (loaded && !draft) setDraft(saved);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
+
+  // Preview unsaved edits on this page; put the saved look back when leaving
+  useEffect(() => { if (draft) applyLive(draft); }, [draft]);
+  useEffect(() => () => applyLive(savedRef.current), []);
+
+  const update = (patch: Patch) =>
+    setDraft((prev) => {
+      const next = { ...(prev ?? saved) } as Record<string, unknown>;
+      const p = patch as Record<string, unknown>;
+      for (const k in p) {
+        const cur = next[k];
+        next[k] = cur && typeof cur === "object" && !Array.isArray(cur) ? { ...(cur as object), ...(p[k] as object) } : p[k];
+      }
+      return next as unknown as Settings;
+    });
+
+  const reset = (section: "look" | "business") =>
+    setDraft((prev) => {
+      const base = prev ?? saved;
+      return section === "business"
+        ? { ...base, business: D.business }
+        : { ...D, business: base.business };
+    });
+
+  const isDirty = (paths: string[]) => paths.some((p) => JSON.stringify(getPath(current, p)) !== JSON.stringify(getPath(saved, p)));
+
+  const save = (paths: string[]) => {
+    const patch: Record<string, unknown> = {};
+    for (const path of paths) {
+      const [top, sub] = path.split(".");
+      if (sub) {
+        const bucket = (patch[top] ??= {}) as Record<string, unknown>;
+        bucket[sub] = getPath(current, path);
+      } else patch[top] = getPath(current, path);
+    }
+    commit(patch as Patch);
+    if (paths.includes("slides")) flushDeletes("slides");
+  };
+
+  const settingsDirty = !!draft && JSON.stringify(draft) !== JSON.stringify(saved);
+  const anyDirty = settingsDirty || vehicles.dirty || services.dirty || tours.dirty || events.dirty;
+  useUnsavedGuard(anyDirty, () => {
+    setDraft(null);
+    clearDeletes("slides");
+    vehicles.discard();
+    services.discard();
+    tours.discard();
+    events.discard();
+  });
+
+  return <DraftContext.Provider value={{ settings: current, update, reset, isDirty, save }}>{children}</DraftContext.Provider>;
+}
+
+function SettingsPanel({ paths, ...rest }: { paths: string[]; title: string; subtitle: string; onReset?: () => void; children: React.ReactNode }) {
+  const d = useDraft();
+  return <Panel {...rest} dirty={d.isDirty(paths)} onSave={() => d.save(paths)} />;
+}
+
+const BUSINESS_PATHS = businessFields.map((f) => `business.${f.key}`);
+
 const times = (v: number) => `${v.toFixed(2).replace(/\.?0+$/, "")}×`;
 const percent = (v: number) => `${v}%`;
 
 function LookTab() {
-  const { settings, update, reset } = useSettings();
+  const { settings, update, reset } = useDraft();
   const { edge, intro, headline, navEdge, cards, background, homeFx } = settings;
 
   return (
     <div className="flex flex-col gap-8">
-      <Panel title="Appearance" subtitle="Background mode and accent colour used across the whole site." onReset={() => update({ mode: D.mode, accent: D.accent })}>
+      <SettingsPanel paths={["mode", "accent"]} title="Appearance" subtitle="Background mode and accent colour used across the whole site." onReset={() => update({ mode: D.mode, accent: D.accent })}>
         <div className="grid gap-8">
           <div>
             <h3 className={sectionLabel}>Mode</h3>
@@ -252,9 +394,9 @@ function LookTab() {
             </div>
           </div>
         </div>
-      </Panel>
+      </SettingsPanel>
 
-      <Panel title="Brand Typography" subtitle="Typeface for the company name everywhere it appears — logo, intro and booking view." onReset={() => update({ brand: D.brand })}>
+      <SettingsPanel paths={["brand"]} title="Brand Typography" subtitle="Typeface for the company name everywhere it appears — logo, intro and booking view." onReset={() => update({ brand: D.brand })}>
         <div className="grid sm:grid-cols-2 gap-3" role="radiogroup">
           {BRAND_FONTS.map((f) => {
             const on = settings.brand.font === f.id;
@@ -282,9 +424,9 @@ function LookTab() {
             );
           })}
         </div>
-      </Panel>
+      </SettingsPanel>
 
-      <Panel title="Card Edge Light" subtitle="The running light around boxes on every page. Hover the preview to test." onReset={() => update({ edge: D.edge })}>
+      <SettingsPanel paths={["edge"]} title="Card Edge Light" subtitle="The running light around boxes on every page. Hover the preview to test." onReset={() => update({ edge: D.edge })}>
         <div className="grid gap-8">
           <div className="grid sm:grid-cols-2 gap-6">
             <div>
@@ -306,9 +448,9 @@ function LookTab() {
             <p className="text-sm text-luxury-muted font-sans mt-1">Hover to see the hover behaviour</p>
           </div>
         </div>
-      </Panel>
+      </SettingsPanel>
 
-      <Panel title="Card Colours" subtitle="Each card starts on its own colour in page order, then slowly cycles through the set. Static keeps the fixed order." onReset={() => update({ cards: D.cards })}>
+      <SettingsPanel paths={["cards"]} title="Card Colours" subtitle="Each card starts on its own colour in page order, then slowly cycles through the set. Static keeps the fixed order." onReset={() => update({ cards: D.cards })}>
         <div className="grid gap-8">
           <div>
             <h3 className={sectionLabel}>Colour cycling</h3>
@@ -324,9 +466,9 @@ function LookTab() {
             ))}
           </div>
         </div>
-      </Panel>
+      </SettingsPanel>
 
-      <Panel title="Home Headline" subtitle={`The "${settings.business.slogan1} ${settings.business.slogan2}" headline on the booking view.`} onReset={() => update({ headline: D.headline })}>
+      <SettingsPanel paths={["headline"]} title="Home Headline" subtitle={`The "${settings.business.slogan1} ${settings.business.slogan2}" headline on the booking view.`} onReset={() => update({ headline: D.headline })}>
         <div className="grid gap-8">
           <div>
             <h3 className={sectionLabel}>Text legibility over the photo</h3>
@@ -353,9 +495,9 @@ function LookTab() {
           </div>
           <p className="font-serif text-4xl sm:text-5xl font-bold italic text-center gold-text headline-fx py-2">{settings.business.slogan2}</p>
         </div>
-      </Panel>
+      </SettingsPanel>
 
-      <Panel title="Header Edge" subtitle="The glowing line under the top menu (also used above the footer)." onReset={() => update({ navEdge: D.navEdge })}>
+      <SettingsPanel paths={["navEdge"]} title="Header Edge" subtitle="The glowing line under the top menu (also used above the footer)." onReset={() => update({ navEdge: D.navEdge })}>
         <div className="grid gap-8">
           <div>
             <h3 className={sectionLabel}>Motion</h3>
@@ -367,9 +509,14 @@ function LookTab() {
             <Slider label="Intensity" value={navEdge.intensity} min={0} max={100} step={5} format={percent} onChange={(intensity) => update({ navEdge: { intensity } })} />
           </div>
         </div>
-      </Panel>
+      </SettingsPanel>
 
-      <Panel
+      <SettingsPanel paths={["slides"]} title="Home Page Images" subtitle="The photos that fade in turn behind the Home page, in this order. Add as many as you like." onReset={() => update({ slides: D.slides })}>
+        <SlidesEditor />
+      </SettingsPanel>
+
+      <SettingsPanel
+        paths={["intro", "background.introOverlay", "background.introSlide"]}
         title="Home Intro Background"
         subtitle="Behind the logo intro: photo slideshow plus zoom, light streaks, particles and glow. Higher overlay = photo more subdued."
         onReset={() => update({ intro: D.intro, background: { introOverlay: D.background.introOverlay, introSlide: D.background.introSlide } })}
@@ -385,9 +532,10 @@ function LookTab() {
             <Slider label="Effects intensity" value={intro.intensity} min={0} max={100} step={5} format={percent} onChange={(intensity) => update({ intro: { intensity } })} />
           </div>
         </div>
-      </Panel>
+      </SettingsPanel>
 
-      <Panel
+      <SettingsPanel
+        paths={["homeFx", "background.homeOverlay", "background.homeBlur", "background.homeSlide"]}
         title="Home Page Background"
         subtitle="Behind the booking view, after the intro. Effects are the same zoom, streaks, particles and glow — off by default."
         onReset={() => update({ homeFx: D.homeFx, background: { homeOverlay: D.background.homeOverlay, homeBlur: D.background.homeBlur, homeSlide: D.background.homeSlide } })}
@@ -410,15 +558,15 @@ function LookTab() {
             </div>
           )}
         </div>
-      </Panel>
+      </SettingsPanel>
 
-      <Panel title="Home Intro — Touch Devices" subtitle="Phones and tablets have no mouse, so choose what reveals the booking view." onReset={() => update({ touchReveal: D.touchReveal })}>
+      <SettingsPanel paths={["touchReveal"]} title="Home Intro — Touch Devices" subtitle="Phones and tablets have no mouse, so choose what reveals the booking view." onReset={() => update({ touchReveal: D.touchReveal })}>
         <Choice name="touchReveal" options={touchOptions} value={settings.touchReveal} onChange={(touchReveal) => update({ touchReveal })} />
-      </Panel>
+      </SettingsPanel>
 
-      <Panel title="Home Intro — When It Returns" subtitle="Whether the logo intro plays again after the booking view has been shown." onReset={() => update({ introReturn: D.introReturn })}>
+      <SettingsPanel paths={["introReturn"]} title="Home Intro — When It Returns" subtitle="Whether the logo intro plays again after the booking view has been shown." onReset={() => update({ introReturn: D.introReturn })}>
         <Choice name="introReturn" options={returnOptions} value={settings.introReturn} onChange={(introReturn) => update({ introReturn })} />
-      </Panel>
+      </SettingsPanel>
 
       <div className="flex flex-col sm:flex-row gap-4">
         <Link
@@ -440,8 +588,87 @@ function LookTab() {
   );
 }
 
+function SlidesEditor() {
+  const { settings, update } = useDraft();
+  const slides = settings.slides;
+  const urls = useSlideUrls(slides.map((x) => x.src));
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const set = (next: Slide[]) => update({ slides: next });
+  const move = (i: number, d: number) => {
+    const next = [...slides];
+    [next[i], next[i + d]] = [next[i + d], next[i]];
+    set(next);
+  };
+  const remove = (i: number) => {
+    queueDelete("slides", slides[i].src);
+    set(slides.filter((_, n) => n !== i));
+  };
+  const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (!files.length) return;
+    setBusy(true);
+    setError("");
+    const added: Slide[] = [];
+    try {
+      for (const f of files) added.push({ name: f.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " "), src: await savePhoto(f) });
+    } catch {
+      setError("One of those images couldn't be read. Try JPG or PNG files.");
+    }
+    if (added.length) set([...slides, ...added]);
+    setBusy(false);
+  };
+  const addUrl = () => {
+    const u = url.trim();
+    if (!/^https?:\/\//i.test(u) && !u.startsWith("/")) return setError("Enter a web address starting with https://");
+    setError("");
+    set([...slides, { name: "New photo", src: u }]);
+    setUrl("");
+  };
+  const input = "w-full bg-luxury-black/60 border border-luxury-border text-luxury-text text-base font-sans px-4 py-3 outline-none focus:border-gold/60";
+  const small = "w-9 h-9 border border-luxury-border text-luxury-text hover:border-gold/60 disabled:opacity-30 disabled:hover:border-luxury-border";
+
+  return (
+    <div className="grid gap-5">
+      <ul className="grid gap-3">
+        {slides.map((x, i) => (
+          <li key={x.src + i} className="grid grid-cols-[96px_1fr] sm:grid-cols-[120px_1fr_auto] items-center gap-3 p-3 border border-luxury-border">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {urls[i] ? <img src={urls[i]} alt="" className="w-full aspect-[16/10] object-cover bg-luxury-black" /> : <div className="w-full aspect-[16/10] bg-luxury-black" />}
+            <label className="flex flex-col gap-1 min-w-0">
+              <span className="text-xs tracking-[0.2em] uppercase text-gold font-sans font-semibold">Photo {i + 1} — car name shown on the intro</span>
+              <input className={input} value={x.name} onChange={(e) => set(slides.map((s2, n) => (n === i ? { ...s2, name: e.target.value } : s2)))} />
+            </label>
+            <div className="col-span-2 sm:col-span-1 flex gap-2 justify-end">
+              <button type="button" className={small} disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move earlier">↑</button>
+              <button type="button" className={small} disabled={i === slides.length - 1} onClick={() => move(i, 1)} aria-label="Move later">↓</button>
+              <button type="button" className={small} disabled={slides.length <= 1} onClick={() => remove(i)} aria-label={`Remove photo ${i + 1}`} title={slides.length <= 1 ? "At least one photo is needed" : "Remove"}>✕</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="flex flex-col sm:flex-row gap-3">
+        <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={onFile} />
+        <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} className="px-5 py-3 border border-gold/50 text-gold text-xs tracking-[0.15em] uppercase font-sans font-semibold hover:bg-gold/10 disabled:opacity-50">
+          {busy ? "Uploading…" : "+ Upload photos"}
+        </button>
+        <div className="flex flex-1 gap-2">
+          <input className={input} placeholder="…or paste an image web address" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addUrl(); } }} />
+          <button type="button" onClick={addUrl} className="px-5 border border-gold/50 text-gold text-xs tracking-[0.15em] uppercase font-sans font-semibold hover:bg-gold/10">Add</button>
+        </div>
+      </div>
+      {error && <p role="alert" className="text-sm text-red-400 font-sans">{error}</p>}
+      <p className="text-xs text-luxury-muted font-sans">Wide (landscape) photos work best. Uploaded photos are kept in this browser only until the database is connected.</p>
+    </div>
+  );
+}
+
 function SloganPicker() {
-  const { settings, update } = useSettings();
+  const { settings, update } = useDraft();
   const { slogan1, slogan2 } = settings.business;
   const presetIndex = SLOGAN_PRESETS.findIndex((p) => p.line1 === slogan1 && p.line2 === slogan2);
   const [custom, setCustom] = useState(presetIndex === -1);
@@ -489,16 +716,16 @@ function SloganPicker() {
 }
 
 function BusinessTab() {
-  const { settings, update, reset } = useSettings();
+  const { settings, update, reset } = useDraft();
   const b = settings.business;
 
   return (
     <div className="flex flex-col gap-8">
-      <Panel title="Slogan" subtitle="The two-line headline on the home page. The second line is highlighted." onReset={() => update({ business: { slogan1: D.business.slogan1, slogan2: D.business.slogan2 } })}>
+      <SettingsPanel paths={["business.slogan1", "business.slogan2"]} title="Slogan" subtitle="The two-line headline on the home page. The second line is highlighted." onReset={() => update({ business: { slogan1: D.business.slogan1, slogan2: D.business.slogan2 } })}>
         <SloganPicker />
-      </Panel>
+      </SettingsPanel>
 
-      <Panel title="Business Details" subtitle="Shown in the footer and on the Contact page. Saved as you type." onReset={() => update({ business: { ...D.business, slogan1: settings.business.slogan1, slogan2: settings.business.slogan2 } })}>
+      <SettingsPanel paths={BUSINESS_PATHS} title="Business Details" subtitle="Shown in the footer and on the Contact, About and Quote pages. Press Save to apply." onReset={() => update({ business: { ...D.business, slogan1: settings.business.slogan1, slogan2: settings.business.slogan2 } })}>
         <div className="grid sm:grid-cols-2 gap-5">
           {businessFields.map((f) => (
             <label key={f.key} className={`flex flex-col gap-2 ${f.wide ? "sm:col-span-2" : ""}`}>
@@ -512,7 +739,7 @@ function BusinessTab() {
             </label>
           ))}
         </div>
-      </Panel>
+      </SettingsPanel>
       <button
         type="button"
         onClick={() => reset("business")}
@@ -524,9 +751,57 @@ function BusinessTab() {
   );
 }
 
+function VehiclesTab() {
+  const { dirty, save } = useVehicles();
+  return (
+    <div className="flex flex-col gap-8">
+      <Panel dirty={dirty} onSave={save} title="Vehicle List" subtitle="Tick the vehicles to show on the Fleet page, mark the most used ones (shown by default), and set each hourly rate. Open Details to edit capacity, accessories, description and photos.">
+        <VehicleList />
+      </Panel>
+    </div>
+  );
+}
+
+function ServicesTab() {
+  const { dirty, save } = useServices();
+  return (
+    <div className="flex flex-col gap-8">
+      <Panel dirty={dirty} onSave={save} title="Service List" subtitle="Tick the services to show on the Services page, mark the most popular ones (shown by default), and set each starting price. Open Details to edit what's included, the description and photos.">
+        <ServiceList />
+      </Panel>
+    </div>
+  );
+}
+
+function EventsTab() {
+  const { dirty, save } = useEvents();
+  return (
+    <div className="flex flex-col gap-8">
+      <Panel dirty={dirty} onSave={save} title="Event List" subtitle="Add events, set each start and end date, and choose which to show. Events are sorted into the Today, Tomorrow, Next Week and Upcoming tabs from their dates; events with no dates (always on) go under All Time. Open Details to edit the description, venue and photos.">
+        <EventList />
+      </Panel>
+    </div>
+  );
+}
+
+function ToursTab() {
+  const { dirty, save } = useTours();
+  return (
+    <div className="flex flex-col gap-8">
+      <Panel dirty={dirty} onSave={save} title="Tour List" subtitle="Tick the tours to show on the Tours page, mark the most popular ones (shown under All), set each starting price and move tours between groups. Open Details to edit the duration, what's included, the description and photos.">
+        <TourList />
+      </Panel>
+    </div>
+  );
+}
+
 const tabs = [
   { id: "look", label: "Look & Motion" },
   { id: "business", label: "Business Data" },
+  { id: "vehicles", label: "Vehicle Data" },
+  { id: "services", label: "Service Data" },
+  { id: "tours", label: "Tour Data" },
+  { id: "events", label: "Event Data" },
 ] as const;
 
 function SectionNav({ sections, active, onJump }: {
@@ -627,8 +902,10 @@ function MobileSectionPicker({ sections, active, onJump }: {
   );
 }
 
-export default function AdminPanel() {
-  const { loaded } = useSettings();
+function AdminPanelInner() {
+  const { loaded, updatedAt, syncError } = useSettings();
+  const [importMsg, setImportMsg] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
   const session = useAdminSession();
   const [tab, setTab] = useState<(typeof tabs)[number]["id"]>("look");
   const sections = shortcuts[tab];
@@ -637,6 +914,17 @@ export default function AdminPanel() {
   const jump = (id: string) => {
     setActive(id);
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const runImport = async () => {
+    setImporting(true);
+    try {
+      const { imported } = await importLocalData();
+      setImportMsg(imported ? `Imported ${imported} item${imported === 1 ? "" : "s"} from this browser.` : "Nothing new to import from this browser.");
+    } catch {
+      setImportMsg("Import failed. Please try again.");
+    }
+    setImporting(false);
   };
 
   const switchTab = (id: (typeof tabs)[number]["id"]) => {
@@ -674,7 +962,11 @@ export default function AdminPanel() {
           <div className="flex items-center justify-between gap-4 mb-3">
             <p className="text-xs tracking-[0.4em] uppercase text-gold font-sans font-medium">Admin</p>
             {session && (
-              <div className="flex items-center gap-3 text-sm font-sans">
+              <div className="flex flex-wrap items-center justify-end gap-3 text-sm font-sans">
+                <Link href="/admin/analytics" className="px-3 py-1.5 border border-gold/50 text-gold text-xs tracking-[0.15em] uppercase font-semibold hover:bg-gold/10 transition-colors">Analytics</Link>
+                {session.user.role === "owner" && (
+                  <Link href="/admin/users" className="px-3 py-1.5 border border-gold/50 text-gold text-xs tracking-[0.15em] uppercase font-semibold hover:bg-gold/10 transition-colors">Users</Link>
+                )}
                 <span className="text-luxury-muted hidden sm:inline">Signed in as <span className="text-luxury-text font-semibold">{session.username}</span></span>
                 <button
                   type="button"
@@ -688,9 +980,26 @@ export default function AdminPanel() {
           </div>
           <h1 className="font-serif text-4xl md:text-5xl text-luxury-text font-bold">Site Settings</h1>
           <p className="mt-4 text-base text-luxury-muted font-sans leading-relaxed max-w-3xl">
-            Changes apply instantly. Until the database is connected, settings are saved in this browser only —
-            visitors on other devices see the defaults.
+            Edit freely, then press Save on each box to publish that box. Leaving with unsaved changes asks first. Until the
+            database is connected, settings are saved in this browser only — visitors on other devices see the defaults.
           </p>
+          <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-sans text-luxury-muted">
+            {updatedAt && <span>Settings last saved {new Date(updatedAt).toLocaleString("en-GB")}</span>}
+            {syncError && <span role="alert" className="text-red-400">Could not save to the database: {syncError}</span>}
+            {session && (
+              <>
+                <button
+                  type="button"
+                  onClick={runImport}
+                  disabled={importing}
+                  className="px-3 py-1.5 border border-gold/50 text-gold text-xs tracking-[0.15em] uppercase font-semibold hover:bg-gold/10 transition-colors disabled:opacity-50"
+                >
+                  {importing ? "Importing…" : "Import this browser's saved data"}
+                </button>
+                {importMsg && <span>{importMsg}</span>}
+              </>
+            )}
+          </div>
         </div>
 
         {/* Pinned tabs across the top (room for more tabs); phones also get the section picker */}
@@ -706,9 +1015,17 @@ export default function AdminPanel() {
               {loaded && <SectionNav sections={sections} active={active} onJump={jump} />}
             </div>
           </aside>
-          <div className="min-w-0">{loaded && (tab === "look" ? <LookTab /> : <BusinessTab />)}</div>
+          <div className="min-w-0">{loaded && (tab === "look" ? <LookTab /> : tab === "business" ? <BusinessTab /> : tab === "vehicles" ? <VehiclesTab /> : tab === "services" ? <ServicesTab /> : tab === "events" ? <EventsTab /> : <ToursTab />)}</div>
         </div>
       </div>
     </div>
+  );
+}
+
+export default function AdminPanel() {
+  return (
+    <DraftProvider>
+      <AdminPanelInner />
+    </DraftProvider>
   );
 }

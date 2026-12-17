@@ -74,9 +74,12 @@ export type Business = {
   whatsapp: string; // international digits, e.g. 447700000000
   base: string;
   areas: string; // comma separated
+  pcoLicense: string; // PCO operator licence number
   slogan1: string;
   slogan2: string; // highlighted line
 };
+
+export type Slide = { name: string; src: string }; // src: URL, "/path" or "idb:<id>" upload
 
 export type Settings = {
   mode: Mode;
@@ -92,6 +95,7 @@ export type Settings = {
   background: BackgroundSettings;
   homeFx: HomeFxSettings;
   business: Business;
+  slides: Slide[];
 };
 
 export const ACCENTS: { id: AccentId; name: string; swatch: string }[] = [
@@ -113,7 +117,7 @@ export const DEFAULT_SETTINGS: Settings = {
   navEdge: { motion: "slow", speed: 1, width: 1.5, intensity: 70 },
   cards: { tint: 30, cycle: "slow", speed: 1 },
   brand: { font: "cinzel" },
-  background: { introOverlay: 70, homeOverlay: 100, homeBlur: 7, introSlide: 7, homeSlide: 7 },
+  background: { introOverlay: 70, homeOverlay: 100, homeBlur: 0, introSlide: 7, homeSlide: 7 },
   homeFx: { enabled: false, speed: 0.6, size: 1, intensity: 40 },
   business: {
     companyName: "Wimbledon Executive Chauffeurs Ltd",
@@ -125,9 +129,15 @@ export const DEFAULT_SETTINGS: Settings = {
     whatsapp: "447700000000",
     base: "Wimbledon, London SW19",
     areas: "London, Surrey, Kent, Essex, Hertfordshire, Berkshire",
+    pcoLicense: "PCO Operator Licence No. 00000",
     slogan1: "Arrive With",
     slogan2: "Distinction",
   },
+  slides: [
+    { name: "Range Rover Autobiography", src: "/hero/range-rover.jpg" },
+    { name: "Mercedes-Benz S-Class", src: "/hero/s-class.jpg" },
+    { name: "Mercedes-Maybach S-Class", src: "/hero/maybach.jpg" },
+  ],
 };
 
 export const BRAND_FONTS: { id: BrandFont; name: string; note: string; cssVar: string }[] = [
@@ -161,7 +171,9 @@ export function mergeSettings(defaults: Settings, saved: Record<string, unknown>
   for (const k in d) {
     const dv = d[k];
     const sv = saved ? saved[k] : undefined;
-    if (dv && typeof dv === "object") {
+    if (Array.isArray(dv)) {
+      out[k] = Array.isArray(sv) && sv.length ? sv : dv;
+    } else if (dv && typeof dv === "object") {
       const nested: Record<string, unknown> = {};
       const dvo = dv as Record<string, unknown>;
       const svo = (sv && typeof sv === "object" ? sv : {}) as Record<string, unknown>;

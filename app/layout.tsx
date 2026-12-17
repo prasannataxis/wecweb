@@ -5,6 +5,11 @@ import Navbar from "./components/Navbar";
 import { WhatsAppButton } from "./components/contact-info";
 import { SettingsProvider } from "./theme/SettingsProvider";
 import CardTints from "./theme/CardTints";
+import AnalyticsTracker from "./components/AnalyticsTracker";
+import { VehicleProvider } from "./fleet/VehicleProvider";
+import { ServiceProvider } from "./services/ServiceProvider";
+import { TourProvider } from "./tours/TourProvider";
+import { EventProvider } from "./events/EventProvider";
 import { DEFAULT_SETTINGS, themeInitScript } from "./theme/config";
 
 const playfair = Playfair_Display({
@@ -51,10 +56,19 @@ export default function RootLayout({
       </head>
       <body className="font-sans antialiased bg-luxury-black text-luxury-text">
         <SettingsProvider>
-          <Navbar />
-          {children}
-          <WhatsAppButton />
-          <CardTints />
+          <VehicleProvider>
+            <ServiceProvider>
+              <TourProvider>
+                <EventProvider>
+                  <Navbar />
+                  {children}
+                  <WhatsAppButton />
+                  <CardTints />
+                  <AnalyticsTracker />
+                </EventProvider>
+              </TourProvider>
+            </ServiceProvider>
+          </VehicleProvider>
         </SettingsProvider>
       </body>
     </html>

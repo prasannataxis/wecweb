@@ -8,8 +8,9 @@ const navLinks = [
   { label: "Home", href: "/" },
   { label: "Fleet", href: "/fleet" },
   { label: "Services", href: "/services" },
-  { label: "Corporate", href: "/corporate" },
+  { label: "Tours", href: "/tours" },
   { label: "Events", href: "/events" },
+  { label: "Corporate", href: "/corporate" },
   { label: "About", href: "/about" },
   { label: "Contact", href: "/contact" },
 ];
@@ -91,11 +92,10 @@ export default function Navbar() {
         <div className="hidden nav:flex items-center gap-3">
           <AdminLink active={pathname === "/admin"} />
           <Link
-            href="/#booking"
-            onClick={() => window.dispatchEvent(new Event("wl:book"))}
+            href="/quote"
             className="neon-pulse inline-block whitespace-nowrap px-6 py-2.5 text-sm tracking-[0.15em] uppercase font-sans font-semibold text-gold border border-gold/60 hover:bg-gold hover:text-on-accent transition-colors duration-300"
           >
-            Book Now
+            Get Quote
           </Link>
         </div>
 
@@ -130,11 +130,10 @@ export default function Navbar() {
             </Link>
           ))}
           <Link
-            href="/#booking"
-            onClick={() => window.dispatchEvent(new Event("wl:book"))}
+            href="/quote"
             className="neon-pulse mt-5 mb-2 text-center px-6 py-3.5 text-sm tracking-[0.2em] uppercase font-sans font-semibold text-gold border border-gold/60 hover:bg-gold hover:text-on-accent transition-colors duration-300"
           >
-            Book Now
+            Get Quote
           </Link>
         </div>
       </div>

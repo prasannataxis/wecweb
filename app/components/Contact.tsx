@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { WhatsAppIcon } from "./contact-info";
 import { useBusiness } from "../theme/SettingsProvider";
+import CommsConsent, { BLANK_CONSENT, consentError, consentText } from "./CommsConsent";
 
 const fieldClass =
   "w-full bg-luxury-black/60 border border-luxury-border text-luxury-text text-base font-sans px-4 py-3 outline-none transition-all focus:border-gold/60";
@@ -34,13 +35,18 @@ export default function Contact() {
   ];
 
   const [form, setForm] = useState({ name: "", email: "", phone: "", message: "" });
+  const [consent, setConsent] = useState(BLANK_CONSENT);
+  const [consentMsg, setConsentMsg] = useState<string | null>(null);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
 
   // No backend yet (Phase 2): hand the enquiry to the visitor's mail app.
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const body = `Name: ${form.name}\nEmail: ${form.email}\nPhone: ${form.phone}\n\n${form.message}`;
+    const err = consentError(consent);
+    setConsentMsg(err);
+    if (err) return;
+    const body = `Name: ${form.name}\nEmail: ${form.email}\nPhone: ${form.phone}\n${consentText(consent)}\n\n${form.message}`;
     window.location.href = `mailto:${b.email}?subject=${encodeURIComponent("Chauffeur enquiry")}&body=${encodeURIComponent(body)}`;
   };
 
@@ -95,6 +101,7 @@ export default function Contact() {
               <span className={labelClass}>Message</span>
               <textarea required rows={5} value={form.message} onChange={set("message")} className={`${fieldClass} resize-y`} placeholder="Journey details, dates, vehicle preference..." />
             </label>
+            <CommsConsent value={consent} onChange={(c) => { setConsent(c); setConsentMsg(null); }} error={consentMsg} />
             <button type="submit" className="shine-btn neon-pulse mt-2 py-4 bg-gold-gradient text-on-accent text-sm tracking-[0.25em] uppercase font-sans font-bold">
               Send Enquiry
             </button>
@@ -118,6 +125,13 @@ export default function Contact() {
               <h3 className="font-serif text-2xl text-luxury-text font-semibold mb-2">Hours</h3>
               <p className="text-base text-luxury-muted font-sans font-light">Open 24 hours, 365 days a year — including bank holidays.</p>
             </div>
+            {b.pcoLicense && (
+              <div className="pt-6 border-t border-luxury-border">
+                <h3 className="font-serif text-2xl text-luxury-text font-semibold mb-2">Licensing</h3>
+                <p className="text-base text-luxury-muted font-sans font-light">{b.pcoLicense}</p>
+                <p className="text-sm text-luxury-subtle font-sans mt-1">Private hire operator licensed in London.</p>
+              </div>
+            )}
           </div>
         </div>
       </div>

@@ -373,6 +373,19 @@ textarea::placeholder { color: rgb(var(--subtle)); }
 .fade-up-4 { animation: fadeSlideUp 0.9s ease-out 0.55s both; }
 .fade-up-5 { animation: fadeSlideUp 0.9s ease-out 0.7s both; }
 
+/* Services: cards rise in one after another when a group opens */
+.stagger-in > * {
+  animation: staggerIn 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 70ms + 150ms);
+}
+@keyframes staggerIn {
+  from { opacity: 0; transform: translateY(18px); }
+  to   { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stagger-in > * { animation-duration: 0.01s; animation-delay: 0s; }
+}
+
 .gold-divider {
   width: 48px;
   height: 1px;
@@ -429,7 +442,12 @@ textarea::placeholder { color: rgb(var(--subtle)); }
   opacity: var(--intro-overlay, 0.7);
   transition: opacity 1s ease;
 }
-[data-intro="done"] .home-overlay { opacity: var(--home-overlay, 1); }
+/* Booking view: overlay only along the bottom, so the photo stays vivid above it */
+[data-intro="done"] .home-overlay {
+  opacity: var(--home-overlay, 1);
+  -webkit-mask-image: linear-gradient(to top, #000 0%, #000 30%, transparent 78%);
+  mask-image: linear-gradient(to top, #000 0%, #000 30%, transparent 78%);
+}
 
 .home-fx { position: absolute; inset: 0; opacity: var(--intro-alpha, 0.55); pointer-events: none; transition: opacity 1s ease; }
 
@@ -579,7 +597,17 @@ textarea::placeholder { color: rgb(var(--subtle)); }
 /* Auto margins centre the content when it fits, and collapse to 0 (top-aligned,
    scrollable) when it doesn't — plain justify-content:center would push the top under the navbar. */
 .reveal-inner {
-  margin: auto 0;
+  margin: 0;
+  width: 100%;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: clamp(16px, 4vh, 48px);
+}
+/* Headline group up top, actions + stats pinned to the bottom, photo visible between */
+.reveal-top, .reveal-bottom {
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -725,3 +753,13 @@ textarea::placeholder { color: rgb(var(--subtle)); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Events folder tabs: Services group-bar look (luxury-card + border-run + lift-glow); the open tab joins the panel. */
+.tab-open, .tab-open:hover {
+  transform: translateY(-4px);
+  background: rgb(var(--card-2));
+  border-color: rgb(var(--accent) / 0.55);
+  border-bottom-color: transparent;
+  box-shadow: 0 -8px 30px rgb(var(--accent) / 0.14);
+}
+.tab-open::before { display: none; }

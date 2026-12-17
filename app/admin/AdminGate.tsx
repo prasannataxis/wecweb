@@ -1,9 +1,9 @@
 "use client";
 import { createContext, useContext, useEffect, useState } from "react";
 import BrandEmblem from "../components/BrandEmblem";
-import { endSession, readSession, startSession, verifyCredentials } from "./auth";
+import { readUser, signIn, signOut, type AdminUser } from "./auth";
 
-type AdminSession = { username: string; logout: () => void };
+type AdminSession = { user: AdminUser; username: string; logout: () => void };
 const AdminSessionContext = createContext<AdminSession | null>(null);
 
 export function useAdminSession() {
@@ -17,7 +17,7 @@ const fieldClass =
   "w-full bg-luxury-black/60 border border-luxury-border text-luxury-text text-base font-sans px-4 py-3 outline-none transition-all focus:border-gold/60";
 const labelClass = "text-xs tracking-[0.2em] uppercase text-gold font-sans font-semibold";
 
-function LoginForm({ onSuccess }: { onSuccess: (username: string) => void }) {
+function LoginForm({ onSuccess }: { onSuccess: (user: AdminUser) => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -41,11 +41,10 @@ function LoginForm({ onSuccess }: { onSuccess: (username: string) => void }) {
     if (locked || busy) return;
     setBusy(true);
     setError(null);
-    const ok = await verifyCredentials(username, password);
+    const user = await signIn(username, password);
     setBusy(false);
-    if (ok) {
-      startSession(username.trim());
-      onSuccess(username.trim());
+    if (user) {
+      onSuccess(user);
       return;
     }
     const next = failures + 1;
@@ -57,7 +56,7 @@ function LoginForm({ onSuccess }: { onSuccess: (username: string) => void }) {
       setNow(Date.now());
       setError(`Too many attempts. Try again in ${LOCKOUT_SECONDS} seconds.`);
     } else {
-      setError(`Incorrect username or password (${MAX_ATTEMPTS - next} attempt${MAX_ATTEMPTS - next === 1 ? "" : "s"} left).`);
+      setError(`Incorrect email or password (${MAX_ATTEMPTS - next} attempt${MAX_ATTEMPTS - next === 1 ? "" : "s"} left).`);
     }
   };
 
@@ -72,11 +71,12 @@ function LoginForm({ onSuccess }: { onSuccess: (username: string) => void }) {
         </div>
 
         <label className="flex flex-col gap-2">
-          <span className={labelClass}>Username</span>
+          <span className={labelClass}>Email</span>
           <input
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            autoComplete="username"
+            type="email"
+            autoComplete="email"
             autoFocus
             required
             disabled={locked}
@@ -126,22 +126,24 @@ function LoginForm({ onSuccess }: { onSuccess: (username: string) => void }) {
 }
 
 export default function AdminGate({ children }: { children: React.ReactNode }) {
-  const [username, setUsername] = useState<string | null>(null);
+  const [user, setUser] = useState<AdminUser | null>(null);
   const [checked, setChecked] = useState(false);
 
   useEffect(() => {
-    setUsername(readSession()?.username ?? null);
-    setChecked(true);
+    readUser().then((u) => {
+      setUser(u);
+      setChecked(true);
+    });
   }, []);
 
   const logout = () => {
-    endSession();
-    setUsername(null);
+    signOut();
+    setUser(null);
     window.scrollTo({ top: 0 });
   };
 
   if (!checked) return <div className="bg-luxury-dark min-h-screen" />;
-  if (!username) return <LoginForm onSuccess={setUsername} />;
+  if (!user) return <LoginForm onSuccess={setUser} />;
 
-  return <AdminSessionContext.Provider value={{ username, logout }}>{children}</AdminSessionContext.Provider>;
+  return <AdminSessionContext.Provider value={{ user, username: user.email, logout }}>{children}</AdminSessionContext.Provider>;
 }

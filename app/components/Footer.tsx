@@ -7,8 +7,9 @@ const quickLinks = [
   { label: "Home", href: "/" },
   { label: "Fleet", href: "/fleet" },
   { label: "Services", href: "/services" },
-  { label: "Corporate", href: "/corporate" },
+  { label: "Tours", href: "/tours" },
   { label: "Events", href: "/events" },
+  { label: "Corporate", href: "/corporate" },
   { label: "About", href: "/about" },
   { label: "Contact", href: "/contact" },
 ];
@@ -93,9 +94,10 @@ export default function Footer() {
           <div className="text-xs text-luxury-subtle font-sans leading-relaxed">
             <p className="text-sm text-luxury-muted">&copy; {new Date().getFullYear()} {b.companyName}. All rights reserved.</p>
             <p className="mt-1">
-              Registered in England &amp; Wales, Company No. {b.companyNumber} &nbsp;·&nbsp; VAT No. {b.vatNumber}
+              Registered in England &amp; Wales, Company No. {b.companyNumber} &nbsp;·&nbsp; VAT No. {b.vatNumber}{b.pcoLicense && <> &nbsp;·&nbsp; {b.pcoLicense}</>}
             </p>
             <p className="mt-1">Registered office: {b.registeredAddress}</p>
+            <p className="mt-1">We record page visits with approximate location (country, region, city) and a shortened IP address for site statistics, kept for 90 days.</p>
           </div>
           <div className="flex flex-wrap justify-center gap-x-5 gap-y-2">
             {legalLinks.map((l) => (

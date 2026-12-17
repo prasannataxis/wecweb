@@ -14,6 +14,7 @@ export function useSlideLuminance(urls: string[]) {
 
   useEffect(() => {
     let alive = true;
+    setLums(urls.map(() => null));
     urls.forEach((url, index) => {
       const img = new Image();
       img.crossOrigin = "anonymous";

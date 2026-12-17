@@ -1,5 +1,4 @@
 "use client";
-import { useState } from "react";
 import Link from "next/link";
 
 const offerings = [
@@ -38,14 +37,12 @@ const offerings = [
 ];
 
 const steps = [
-  { n: "01", title: "Register", text: "Tell us about your company and travel needs." },
+  { n: "01", title: "Get in touch", text: "Tell us about your company and travel needs." },
   { n: "02", title: "Meet your account manager", text: "We agree preferences, billing and rates." },
-  { n: "03", title: "Book & travel", text: "Book by phone, email, WhatsApp — or online once accounts launch." },
+  { n: "03", title: "Book & travel", text: "Request a quote or book by phone, email or WhatsApp." },
 ];
 
 export default function Corporate() {
-  const [notice, setNotice] = useState<string | null>(null);
-
   return (
     <section id="corporate" className="bg-luxury-dark pt-32 sm:pt-40 pb-20 sm:pb-28 px-4 sm:px-6">
       <div className="max-w-7xl mx-auto">
@@ -63,32 +60,16 @@ export default function Corporate() {
           <div className="flex-1 text-center lg:text-left">
             <h3 className="font-serif text-2xl sm:text-3xl text-luxury-text font-semibold">Open a corporate account</h3>
             <p className="text-base text-luxury-muted font-sans font-light mt-2">
-              Register your company, or log in to manage bookings, passengers and invoices.
+              Get in touch and we&apos;ll set up your account, agree your rates and assign your account manager.
             </p>
           </div>
-          <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
-            <button
-              type="button"
-              onClick={() => setNotice("register")}
-              className="shine-btn neon-pulse px-10 py-4 bg-gold-gradient text-on-accent text-sm tracking-[0.25em] uppercase font-sans font-bold"
-            >
-              Register Now
-            </button>
-            <button
-              type="button"
-              onClick={() => setNotice("login")}
-              className="px-10 py-4 border border-gold/60 text-gold text-sm tracking-[0.25em] uppercase font-sans font-semibold hover:bg-gold/10 transition-colors"
-            >
-              Login
-            </button>
-          </div>
+          <Link
+            href="/contact"
+            className="shine-btn neon-pulse w-full sm:w-auto text-center px-10 py-4 bg-gold-gradient text-on-accent text-sm tracking-[0.25em] uppercase font-sans font-bold"
+          >
+            Contact Us
+          </Link>
         </div>
-        {notice && (
-          <p role="status" className="-mt-8 sm:-mt-10 mb-12 text-center text-sm text-luxury-muted font-sans">
-            Online {notice === "login" ? "account access" : "registration"} is launching soon. In the meantime,{" "}
-            <Link href="/contact" className="text-gold underline underline-offset-2">contact us</Link> and we&apos;ll set up your account.
-          </p>
-        )}
 
         <h3 className="font-serif text-3xl text-luxury-text font-semibold text-center mb-8">What&apos;s included</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-16 sm:mb-20">
