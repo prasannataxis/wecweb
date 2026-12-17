@@ -2,6 +2,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "../../lib/supabase";
+import { useAdminSession } from "../AdminGate";
+import MapsUsage from "./MapsUsage";
 
 type Summary = {
   views: number;
@@ -77,6 +79,7 @@ function DailyChart({ daily }: { daily: Summary["daily"] }) {
 }
 
 export default function AnalyticsView() {
+  const session = useAdminSession();
   const [days, setDays] = useState(30);
   const [data, setData] = useState<Summary | null>(null);
   const [error, setError] = useState("");
@@ -193,6 +196,7 @@ export default function AnalyticsView() {
           </section>
         </div>
       )}
+      {session?.user.role === "owner" && <MapsUsage />}
     </div>
   );
 }
